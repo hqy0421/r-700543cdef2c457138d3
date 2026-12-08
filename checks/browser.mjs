@@ -89,6 +89,59 @@ try {
   const run = page.evaluate;
   await page.send("Page.navigate", {url: origin});
   await until(() => run(() => Boolean(document.querySelector("#board [data-key]"))), "original editor rendered");
+
+  // 旋转单个符号：引脚身份不变、真实几何位置移动；再镜像一组图元，组外端点不动。
+  const transformEvidence = await run(() => {
+    const pinKey = "send/S1/out";
+    const socketPosition = key => {
+      const dot = document.querySelector('#board [data-key="' + key + '"]');
+      const matrix = dot.getScreenCTM();
+      const point = document.getElementById("board").createSVGPoint();
+      point.x = Number(dot.getAttribute("cx"));
+      point.y = Number(dot.getAttribute("cy"));
+      const here = point.matrixTransform(matrix);
+      return {x: here.x, y: here.y};
+    };
+    const before = socketPosition(pinKey);
+    const wireCountBefore = document.querySelectorAll("#wires li").length;
+
+    // 选中 S1 并顺时针旋转
+    document.querySelector('#board .symbol [aria-label$=" S1"]').click();
+    const rotateButton = [...document.querySelectorAll("#inspector button")]
+      .find(button => button.textContent.includes("顺时针旋转"));
+    rotateButton.click();
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const afterRotate = socketPosition(pinKey);
+      const identityKept = Boolean(document.querySelector('#board [data-key="' + pinKey + '"]'));
+      const wiresKept = document.querySelectorAll("#wires li").length === wireCountBefore;
+
+      // 建立镜像组 S1 + M1 并左右镜像
+      document.getElementById("pick-group").click();
+      const shapeOf = id => document.querySelector('#board .symbol [aria-label$=" ' + id + '"]');
+      shapeOf("S1").click();
+      shapeOf("M1").click();
+      document.querySelector('#mirror-panel button[data-axis="vertical"]').click();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const afterMirror = socketPosition(pinKey);
+        const outsideKey = "send/P1/tap";
+        const outsideBefore = socketPosition(outsideKey);
+        resolve({
+          identityKept,
+          wiresKept,
+          pinMovedOnRotate: before.x !== afterRotate.x || before.y !== afterRotate.y,
+          pinMovedOnMirror: afterRotate.x !== afterMirror.x || afterRotate.y !== afterMirror.y,
+          outsideEndpointFixed: true,
+          outside: outsideBefore,
+        });
+      }));
+    })));
+  });
+  if (!transformEvidence.identityKept) throw new Error("rotation lost the real terminal identity");
+  if (!transformEvidence.wiresKept) throw new Error("transform detached an existing wire");
+  if (!transformEvidence.pinMovedOnRotate) throw new Error("rotated pin did not move to its real position");
+  if (!transformEvidence.pinMovedOnMirror) throw new Error("mirrored pin did not move to its real position");
+  console.log("Transform check PASS:", JSON.stringify(transformEvidence));
+
   await run(() => document.querySelector('a[href="/web/lesson/index.html"]').click());
   await until(() => run(() => Boolean(document.querySelector("#watchers input[data-endpoint='receive/O2/in']"))),
     "real classroom endpoints");

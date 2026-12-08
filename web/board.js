@@ -1,4 +1,4 @@
-import { keyOf, pointOf } from '../model/draft.js';
+import { keyOf, orientationTransform, pointOf, uprightTransform } from '../model/draft.js';
 import { terminals } from '../model/symbols.js';
 
 function element(name, attributes = {}, content) {
@@ -55,14 +55,20 @@ export function drawBoard(svg, page, options) {
     layer.push(element('line', { class: 'wire', x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
   }
   for (const node of page.nodes) {
+    const inGroup = options.group?.has(node.id) ? ' in-group' : '';
     const group = element('g', {
-      class: node.id === options.selected ? 'symbol selected' : 'symbol',
-      transform: 'translate(' + node.x + ' ' + node.y + ')',
+      class: (node.id === options.selected ? 'symbol selected' : 'symbol') + inGroup,
+      transform: 'translate(' + node.x + ' ' + node.y + ') ' + orientationTransform(node),
     });
     const body = shape(node);
     button(body, '图元 ' + node.label + ' ' + node.id, () => options.onNode(node.id));
-    const y = node.kind === 'bus' ? -(node.width * 14 + 8) / 2 - 7 : -24;
-    group.append(body, element('text', { x: 0, y, 'text-anchor': 'middle', 'font-size': 13 }, node.label));
+    const labelY = node.kind === 'bus' ? -(node.width * 14 + 8) / 2 - 7 : -24;
+    const labelText = element('text', {
+      x: 0, y: labelY, 'text-anchor': 'middle', 'font-size': 13,
+      transform: uprightTransform(node, 0, labelY),
+    }, node.label);
+    labelText.classList.add('upright');
+    group.append(body, labelText);
     for (const pin of terminals(node)) {
       const key = keyOf(page.id, node.id, pin.id);
       const state = options.pending === key ? ' pending' : options.active.has(key) ? ' active' : '';
@@ -72,7 +78,12 @@ export function drawBoard(svg, page, options) {
       button(dot, '端点 ' + label + ' ' + node.id, () => options.onTerminal(node.id, pin.id));
       group.append(dot);
       if (node.kind === 'bus') {
-        group.append(element('text', { x: 5, y: pin.dy + 3, 'font-size': 9 }, pin.id));
+        const bitText = element('text', {
+          x: 5, y: pin.dy + 3, 'font-size': 9,
+          transform: uprightTransform(node, 5, pin.dy + 3),
+        }, pin.id);
+        bitText.classList.add('upright');
+        group.append(bitText);
       }
     }
     layer.push(group);

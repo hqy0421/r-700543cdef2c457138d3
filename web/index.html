@@ -43,6 +43,20 @@
           </section>
           <section><h2>图元检查</h2><div id="inspector" class="small"></div></section>
         </div>
+        <section class="transform-panel">
+          <h2>旋转与镜像</h2>
+          <p class="hint">选中单个符号可在检查区旋转；建立镜像组后可整体镜像，组外端点与既有导线端子保持不动。</p>
+          <div class="transform-actions">
+            <button id="pick-group" type="button" aria-pressed="false">建立镜像组：点选图元</button>
+            <button id="clear-group" type="button">清空组</button>
+            <button type="button" data-axis="vertical" disabled>左右镜像组</button>
+            <button type="button" data-axis="horizontal" disabled>上下镜像组</button>
+          </div>
+          <div id="mirror-panel">
+            <p class="hint">镜像组成员 <span id="mirror-count">(0)</span></p>
+            <ul id="mirror-members"></ul>
+          </div>
+        </section>
         <details><summary>本页导线 <span id="wire-count"></span></summary><ul id="wires"></ul></details>
         <details open>
           <summary>总线别名</summary>

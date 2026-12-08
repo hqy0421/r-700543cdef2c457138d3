@@ -1,5 +1,9 @@
 import { indexDraft } from '../model/draft.js';
 import { variantImpact } from '../model/symbols.js';
+import {
+  MIRROR_AXES, assertTerminalsOnBoard, composeMirror, composeTurn,
+  groupCenter, reflectedPosition,
+} from '../model/transform.js';
 
 function pageFor(draft, pageId) {
   const page = draft.pages.find(item => item.id === pageId);
@@ -65,6 +69,32 @@ function editPage(draft, page, action) {
       }
       node.variant = action.variant;
       page.wires = page.wires.filter(wire => !impact.detached.includes(wire.id));
+      break;
+    }
+    case 'rotate-symbol': {
+      // 只旋转一个符号：引脚标识与既有导线全部保留，导线随后在新几何位置上显示。
+      const node = nodeFor(page, action.id);
+      if (node.kind !== 'symbol') throw new Error('只有符号可以旋转');
+      const quarter = action.direction === 'ccw' ? -1 : 1;
+      node.turn = composeTurn(node, quarter);
+      assertTerminalsOnBoard(page, [node]);
+      break;
+    }
+    case 'mirror-group': {
+      // 镜像一组图元：组内图元的朝向与位置一起镜像，组外图元不动；
+      // 导线只按端点标识引用真实引脚，因此组内外的既有连接全部保留。
+      if (!MIRROR_AXES.includes(action.axis)) throw new Error('镜像方向无效');
+      const ids = [...new Set(action.ids ?? [])];
+      if (ids.length === 0) throw new Error('镜像组为空');
+      const group = ids.map(id => nodeFor(page, id));
+      const center = groupCenter(group);
+      for (const node of group) {
+        Object.assign(node, composeMirror(node, action.axis));
+        const moved = reflectedPosition(action.axis, center, { x: node.x, y: node.y });
+        node.x = moved.x;
+        node.y = moved.y;
+      }
+      assertTerminalsOnBoard(page, group);
       break;
     }
     default:

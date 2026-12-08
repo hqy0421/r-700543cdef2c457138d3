@@ -10,6 +10,8 @@ let pageId;
 let revision;
 let selected;
 let pending;
+let mirrorGroup = [];
+let groupMode = false;
 let activeSignal;
 let checked = null;
 let dirty = false;
@@ -123,7 +125,12 @@ function renderBoard() {
   const signal = checked?.signals.find(row => row.id === activeSignal);
   drawBoard(surface, currentPage(), {
     selected, pending: pending?.key, active: new Set(signal?.members.map(member => member.key)),
+    group: new Set(mirrorGroup),
     onNode: id => {
+      if (groupMode) {
+        toggleMirrorGroup(id);
+        return;
+      }
       selected = id;
       renderBoard();
       renderInspector();
@@ -202,12 +209,70 @@ function renderInspector() {
     variant.addEventListener('change', compare);
     compare();
     panel.append(impact, variant, switchButton, consent);
+
+    const rotate = html('div');
+    rotate.className = 'rotate-row';
+    rotate.append(
+      button('逆时针旋转 90°', () => rotateSymbol(node, 'ccw')),
+      button('顺时针旋转 90°', () => rotateSymbol(node, 'cw')),
+    );
+    panel.append(rotate);
   }
   panel.append(button('删除图元及其连接', () => {
     selected = undefined;
     pending = undefined;
     apply({ type: 'remove-node', page: pageId, id: node.id });
   }));
+}
+
+function currentNodeIds() {
+  return new Set(currentPage().nodes.map(node => node.id));
+}
+
+function pruneMirrorGroup() {
+  const ids = currentNodeIds();
+  mirrorGroup = mirrorGroup.filter(id => ids.has(id));
+}
+
+function toggleMirrorGroup(id) {
+  mirrorGroup = mirrorGroup.includes(id)
+    ? mirrorGroup.filter(item => item !== id)
+    : [...mirrorGroup, id];
+  renderBoard();
+  renderMirrorGroup();
+}
+
+function renderMirrorGroup() {
+  pruneMirrorGroup();
+  const panel = $('mirror-panel');
+  const page = currentPage();
+  const names = mirrorGroup.map(id => page.nodes.find(node => node.id === id)?.label).filter(Boolean);
+  $('mirror-count').textContent = '(' + mirrorGroup.length + ')';
+  $('mirror-members').replaceChildren(...names.map(name => item(html('span', name))));
+  for (const button of panel.querySelectorAll('button[data-axis]')) {
+    button.disabled = mirrorGroup.length === 0;
+  }
+}
+
+function rotateSymbol(node, direction) {
+  const previous = pending;
+  pending = undefined;
+  if (!apply({ type: 'rotate-symbol', page: pageId, id: node.id, direction })) {
+    pending = previous;
+  }
+}
+
+function mirrorSelectedGroup(axis) {
+  if (mirrorGroup.length === 0) return;
+  const ids = [...mirrorGroup];
+  const previous = pending;
+  pending = undefined;
+  if (apply({ type: 'mirror-group', page: pageId, ids, axis })) {
+    mirrorGroup = ids;
+  } else {
+    pending = previous;
+  }
+  renderMirrorGroup();
 }
 
 function renderWires() {
@@ -274,6 +339,7 @@ function render() {
   renderInspector();
   renderWires();
   renderAliases();
+  renderMirrorGroup();
 }
 
 async function review() {
@@ -301,6 +367,9 @@ async function open() {
     if (!draft.pages.some(page => page.id === pageId)) pageId = draft.pages[0].id;
     selected = undefined;
     pending = undefined;
+    groupMode = false;
+    mirrorGroup = [];
+    $('pick-group').ariaPressed = 'false';
     checked = null;
     dirty = false;
     $('readback').replaceChildren();
@@ -344,6 +413,9 @@ $('pages').addEventListener('change', event => {
   pageId = event.target.value;
   pending = undefined;
   selected = undefined;
+  groupMode = false;
+  mirrorGroup = [];
+  $('pick-group').ariaPressed = 'false';
   render();
 });
 $('signals').addEventListener('change', event => {
@@ -392,6 +464,19 @@ $('alias-form').addEventListener('submit', event => {
     return { page, node };
   });
   apply({ type: 'add-alias', alias: { id: freshId(), left, right } });
+});
+$('pick-group').addEventListener('click', event => {
+  groupMode = !groupMode;
+  event.currentTarget.ariaPressed = String(groupMode);
+  note(groupMode ? '点选图元加入或移出镜像组，再选择镜像方向。' : '');
+});
+for (const button of document.querySelectorAll('#mirror-panel button[data-axis]')) {
+  button.addEventListener('click', () => mirrorSelectedGroup(button.dataset.axis));
+}
+$('clear-group').addEventListener('click', () => {
+  mirrorGroup = [];
+  renderBoard();
+  renderMirrorGroup();
 });
 $('table-file').addEventListener('change', async event => {
   const picker = event.currentTarget;
